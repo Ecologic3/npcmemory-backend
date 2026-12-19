@@ -92,7 +92,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         finally:
             store.close()
 
-    app = FastAPI(title="npc-brain", version="0.1.0", lifespan=lifespan)
+    app = FastAPI(title="npcmemory-backend", version="0.1.1", lifespan=lifespan)
     app.state.settings = s
     app.state.store = store
     app.state.lic_limiter = lic_limiter
