@@ -76,14 +76,14 @@ Keys are stored as sha256 hashes. The plaintext key is shown only when created.
 ## Tests
 
 ```sh
-.venv/bin/python -m pytest -q     # 74 tests
+.venv/bin/python -m pytest -q     # 75 tests
 ```
 
 Tests mock the model call; no network and no API key needed. Suites:
 `tests/test_brain.py` (contract), `tests/test_adversarial.py` (19 Dec audit),
 `tests/test_shipping.py` (overnight hardening: budgets, limiter bounds, body cap, 400s,
 unicode keys, formatting cleanup), `tests/test_release.py` (security headers, revocation,
-admin CLI create/list/revoke, unsupported tier rejection).
+admin CLI create/list/revoke, unsupported tier rejection, OpenRouter reasoning payload, wrapping-quote cleanup).
 
 Dependencies are pinned in `requirements.txt`. Never commit `.env`, `brain.db` or other
 runtime files; they are ignored by `.gitignore`.
