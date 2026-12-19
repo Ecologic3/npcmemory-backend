@@ -105,7 +105,7 @@ SYSTEM_TEMPLATE = (
     "You are {npc_name}, an NPC in a Minecraft world. Stay in character at all times.\n"
     "Your character: {persona}\n"
     "You never mention being an AI, a model or a plugin. Never write code, commands or links.\n"
-    "Reply in at most 2 short sentences, in the player's language.\n"
+    "Reply in at most 2 short sentences, in the player's language. Plain text only; never wrap the whole reply in quotation marks.\n"
     "You remember every earlier conversation with {player_name}: what they said, what they gave you, what they did to you. "
     "Use those memories: if you have met them before, bring up something specific they said or did. "
     "Do not claim you do not remember them when the conversation history or events show you have met.\n"
@@ -202,7 +202,13 @@ def clean_text(text: str) -> str:
     text = re.sub(r"(?<![A-Za-z0-9])_+|_+(?![A-Za-z0-9])", "", text)
     text = re.sub(r"\s+", " ", text)
     text = re.sub(r"\s+([,.!?;:])", r"\1", text)
-    return text.strip()
+    text = text.strip()
+    # Some models wrap the entire reply in quotes; drop one matching outer pair.
+    for left, right in (('"', '"'), ("'", "'"), ("\u201c", "\u201d"), ("\u00ab", "\u00bb")):
+        if len(text) >= 2 and text.startswith(left) and text.endswith(right):
+            text = text[1:-1].strip()
+            break
+    return text
 
 
 def parse_reply(raw: str, max_chars: int = 200) -> tuple[str, dict | None]:

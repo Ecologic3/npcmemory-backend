@@ -461,6 +461,14 @@ def test_payload_disables_thinking_when_configured():
     assert on["model"] == "m" and on["max_tokens"] == 120
 
 
+def test_wrapping_quotes_are_removed():
+    from app.llm import parse_reply
+    assert parse_reply('"Hmph, fine."')[0] == "Hmph, fine."
+    assert parse_reply("\u201cGet out.\u201d")[0] == "Get out."
+    # quotes that are not a matching wrapper around the whole reply stay intact
+    assert parse_reply('He said "hello" and left.')[0] == 'He said "hello" and left.'
+
+
 def test_action_with_space_and_inline_tag():
     from app.llm import parse_reply
     text, action = parse_reply("Get out! [[do: look at]]")
