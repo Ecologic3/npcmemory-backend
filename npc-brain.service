@@ -1,0 +1,21 @@
+[Unit]
+Description=npc-brain (NpcMemory backend)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=adam
+WorkingDirectory=/opt/npc-brain
+EnvironmentFile=/opt/npc-brain/.env
+ExecStart=/opt/npc-brain/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8080
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/npc-brain
+
+[Install]
+WantedBy=multi-user.target
