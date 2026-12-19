@@ -1,6 +1,6 @@
-# npc-brain
+# NpcMemory backend (npcmemory-backend)
 
-Backend for the NpcMemory Minecraft plugin. Holds the LLM API key, license keys and monthly
+Internal service name: `npc-brain`. Backend for the NpcMemory Minecraft plugin. Holds the LLM API key, license keys and monthly
 line counters. The model call is any OpenAI-compatible /chat/completions endpoint (OpenRouter,
 e-infra, anything else): set `LLM_URL` and `LLM_API_KEY`. It never stores chat, player names or
 personas; the local SQLite store holds only license hashes, tiers, notes and counters.
