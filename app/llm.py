@@ -25,8 +25,14 @@ def build_payload(settings: Settings, model: str, messages: list[dict], max_toke
         "top_p": top_p,
     }
     if settings.disable_thinking:
-        # vLLM (e.g. e-infra): skip the model's reasoning pass, it eats the reply budget.
-        payload["chat_template_kwargs"] = {"enable_thinking": False}
+        # Skip the reasoning pass; it eats the short reply budget.
+        if "openrouter.ai" in settings.llm_url:
+            # OpenRouter normalizes thinking control for reasoning models (e.g. qwen3.7-flash
+            # defaults to reasoning on). effort=none is the documented disable signal.
+            payload["reasoning"] = {"effort": "none"}
+        else:
+            # vLLM / e-infra: chat_template_kwargs enable_thinking=false.
+            payload["chat_template_kwargs"] = {"enable_thinking": False}
     return payload
 
 

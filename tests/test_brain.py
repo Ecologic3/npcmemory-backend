@@ -444,8 +444,20 @@ def test_payload_disables_thinking_when_configured():
     msgs = [{"role": "user", "content": "hi"}]
     off = llm_mod.build_payload(Settings(), "m", msgs, 120)
     assert "chat_template_kwargs" not in off
-    on = llm_mod.build_payload(Settings(disable_thinking=True), "m", msgs, 120)
+    on = llm_mod.build_payload(
+        Settings(disable_thinking=True,
+                 llm_url="https://llm.ai.e-infra.cz/v1/chat/completions"), "m", msgs, 120)
     assert on["chat_template_kwargs"] == {"enable_thinking": False}
+    assert "reasoning" not in on
+    # Default URL is OpenRouter: disable_thinking must use the gateway reasoning param.
+    assert "chat_template_kwargs" not in llm_mod.build_payload(
+        Settings(disable_thinking=True), "m", msgs, 120)
+    # OpenRouter reasoning models need the gateway reasoning param, not vLLM chat_template_kwargs.
+    or_on = llm_mod.build_payload(
+        Settings(disable_thinking=True,
+                 llm_url="https://openrouter.ai/api/v1/chat/completions"), "m", msgs, 120)
+    assert or_on["reasoning"] == {"effort": "none"}
+    assert "chat_template_kwargs" not in or_on
     assert on["model"] == "m" and on["max_tokens"] == 120
 
 

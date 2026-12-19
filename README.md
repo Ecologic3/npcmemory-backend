@@ -5,6 +5,11 @@ line counters. The model call is any OpenAI-compatible /chat/completions endpoin
 e-infra, anything else): set `LLM_URL` and `LLM_API_KEY`. It never stores chat, player names or
 personas; the local SQLite store holds only license hashes, tiers, notes and counters.
 
+Recommended production provider: OpenRouter Standard pay-as-you-go with `qwen/qwen3.7-flash`
+($0.03 input / $0.13 output per 1M tokens, about $0.30-0.60/month for 15,000 short NPC lines).
+Keep `LLM_DISABLE_THINKING=1`: on OpenRouter the backend sends `reasoning: {effort: none}`;
+on vLLM/e-infra it sends `chat_template_kwargs: {enable_thinking: false}`.
+
 Contract, audit notes, deploy guide and release plan are in the NpcMemory release docs bundle
 (`npc-docs`), not in this source repo.
 
@@ -26,8 +31,9 @@ expose plain HTTP to the internet: the license key travels in a header.
 ## Configuration (environment, see `.env.example`)
 
 - `LLM_URL`, `LLM_API_KEY`, `MODEL_CHAT`, `MODEL_SUMMARY`: OpenAI-compatible endpoint and models.
-- `LLM_DISABLE_THINKING=1`: for vLLM models that otherwise spend the reply budget on hidden
-  reasoning (e.g. qwen3.8-flash-next on e-infra).
+- `LLM_DISABLE_THINKING=1`: skips hidden reasoning so it does not eat the reply budget. Sends
+  `reasoning: {effort: none}` on OpenRouter (needed for qwen3.7-flash, reasoning defaults on)
+  and `chat_template_kwargs: {enable_thinking: false}` on vLLM/e-infra.
 - `MODERATION_MODEL`: empty = moderation off. When set, pro_hosted chat runs input and output
   classification; failures fail open.
 - `LLM_TIMEOUT_SECONDS` (6.0), `MODERATION_TIMEOUT_SECONDS` (2.5),
