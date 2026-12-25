@@ -1,11 +1,22 @@
 """Prompt building, OpenRouter calls, reply and summary parsing."""
 from __future__ import annotations
 
+from contextvars import ContextVar, Token
 import re
 
 import httpx
 
 from .config import Settings
+
+_http_client: ContextVar[httpx.AsyncClient | None] = ContextVar("npc_brain_http_client", default=None)
+
+
+def bind_http_client(client: httpx.AsyncClient | None) -> Token:
+    return _http_client.set(client)
+
+
+def reset_http_client(token: Token) -> None:
+    _http_client.reset(token)
 
 
 class UpstreamError(Exception):
@@ -52,10 +63,14 @@ async def chat_completion(settings: Settings, api_key: str, model: str,
         if timeout_seconds <= 0:
             raise UpstreamError("request deadline exceeded")
         timeout = max(0.1, min(timeout, float(timeout_seconds)))
+    req_timeout = httpx.Timeout(timeout, connect=min(2.0, timeout))
+    shared = _http_client.get()
     try:
-        async with httpx.AsyncClient(
-                timeout=httpx.Timeout(timeout, connect=min(2.0, timeout))) as client:
-            r = await client.post(settings.llm_url, headers=headers, json=payload)
+        if shared is not None:
+            r = await shared.post(settings.llm_url, headers=headers, json=payload, timeout=req_timeout)
+        else:
+            async with httpx.AsyncClient(timeout=req_timeout) as client:
+                r = await client.post(settings.llm_url, headers=headers, json=payload)
     except httpx.HTTPError as exc:
         raise UpstreamError(f"network error: {type(exc).__name__}") from exc
     if r.status_code != 200:
@@ -125,7 +140,7 @@ def _inline(value: str) -> str:
 
 def build_system_prompt(req) -> str:
     facts = "; ".join(_inline(f) for f in req.facts if _inline(f)) or "nothing yet"
-    summary = (req.summary or "").strip() or "none yet"
+    summary = _inline(req.summary) or "none yet"
     events = "; ".join(_inline(e) for e in req.world_events if _inline(e)) or "nothing notable"
     context = ", ".join(f"{_inline(k)}: {_inline(v)}" for k, v in (req.context or {}).items()) or "unknown"
     persona = _inline(req.persona) or "a local resident"
@@ -234,27 +249,31 @@ def parse_reply(raw: str, max_chars: int = 200) -> tuple[str, dict | None]:
 # --- summarize -----------------------------------------------------------
 
 def build_summarize_messages(req) -> list[dict]:
+    npc_name = _inline(req.npc_name) or "NPC"
+    player_name = _inline(req.player_name) or "Player"
     system = (
-        f"You compress a conversation between a Minecraft NPC named {req.npc_name} and the player "
-        f"{req.player_name} into memory. Keep only what the NPC would remember: names, promises, "
+        f"You compress a conversation between a Minecraft NPC named {npc_name} and the player "
+        f"{player_name} into memory. Keep only what the NPC would remember: names, promises, "
         "gifts, insults, trades, quests. Write at most 3 sentences. Then list at most 5 short facts, "
         "one per line, starting with '- '. Output format: the summary, then a line 'FACTS:', then the "
         "facts. Never invent events. Never mention being an AI."
     )
     header: list[str] = []
-    if (req.existing_summary or "").strip():
-        header.append("Existing summary: " + req.existing_summary.strip())
+    if _inline(req.existing_summary):
+        header.append("Existing summary: " + _inline(req.existing_summary))
     if req.facts:
-        header.append("Known facts: " + "; ".join(f.strip() for f in req.facts if f.strip()))
+        cleaned_facts = [_inline(f) for f in req.facts if _inline(f)]
+        if cleaned_facts:
+            header.append("Known facts: " + "; ".join(cleaned_facts))
     header.append("Conversation:")
     conversation: list[str] = []
     for m in req.messages:
         if m.role == "player":
-            who = req.player_name
+            who = player_name
         elif m.role == "event":
             who = "EVENT"
         else:
-            who = req.npc_name
+            who = npc_name
         conversation.append(f"{who}: {m.content}")
     # Keep what was said most recently; dropping the newest lines loses what the NPC
     # was just told. The old summary already carries the older history.

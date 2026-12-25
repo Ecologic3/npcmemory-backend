@@ -42,10 +42,11 @@ expose plain HTTP to the internet: the license key travels in a header.
 - `BRAIN_DB`: SQLite path (WAL mode). Back it up if you care about counters/licenses.
 - `DEV_LICENSE_KEY`: unmetered owner/test key, tier pro_hosted, `lines_limit: -1`. Keep the
   value long and secret; rotate if leaked.
-- `LINES_LIMIT_DEFAULT` (15000), `LICENSE_BURST_PER_MIN` (60), `PLAYER_PER_MIN` (5),
-  `MAX_MESSAGE_CHARS` (300), `MAX_REPLY_CHARS` (200), `MAX_INPUT_TOKENS` (2500),
-  `MAX_TOKENS_REPLY` (120), `MAX_TOKENS_SUMMARY` (200), `MAX_BODY_BYTES` (1048576),
-  `REFUSAL_TEXT`.
+- `LINES_LIMIT_DEFAULT` (15000), `SUMMARY_LIMIT_DEFAULT` (1500), `LICENSE_BURST_PER_MIN` (60),
+  `OWNER_BURST_PER_MIN` (30), `ALLOW_OWNER_KEY` (1; set 0 on public hosted backends),
+  `PLAYER_PER_MIN` (5), `MAX_MESSAGE_CHARS` (300), `MAX_REPLY_CHARS` (200),
+  `MAX_INPUT_TOKENS` (2500), `MAX_TOKENS_REPLY` (120), `MAX_TOKENS_SUMMARY` (200),
+  `MAX_BODY_BYTES` (1048576), `REFUSAL_TEXT`.
 
 ## Endpoints
 
@@ -55,7 +56,8 @@ expose plain HTTP to the internet: the license key travels in a header.
   too large, 429 rate limited, 502 upstream model error. One line = one successful response;
   failed/402/429 calls are not metered. The backend per-player 5/min limit is scoped to the
   credential (license or owner key), matching the plugin.
-- `POST /v1/summarize` same auth, not metered; up to 500 turns accepted, newest turns within an
+- `POST /v1/summarize` same auth, does not consume chat `lines_used` (tracked against its own
+  monthly `SUMMARY_LIMIT_DEFAULT` cap); up to 500 turns accepted, newest turns within an
   8000-char prompt budget are used.
 - `GET /v1/license` with `X-License-Key` -> `tier`, `lines_used`, `lines_limit`, `reset_at`.
 
@@ -76,7 +78,7 @@ Keys are stored as sha256 hashes. The plaintext key is shown only when created.
 ## Tests
 
 ```sh
-.venv/bin/python -m pytest -q     # 75 tests
+.venv/bin/python -m pytest -q     # 80 tests
 ```
 
 Tests mock the model call; no network and no API key needed. Suites:

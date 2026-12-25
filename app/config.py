@@ -19,6 +19,13 @@ def _float(env, name: str, default: float) -> float:
         return default
 
 
+def _bool(env, name: str, default: bool) -> bool:
+    raw = env.get(name)
+    if raw is None or not str(raw).strip():
+        return default
+    return str(raw).strip().lower() in ("1", "true", "yes", "on")
+
+
 @dataclass(frozen=True)
 class Settings:
     llm_api_key: str = ""
@@ -30,7 +37,10 @@ class Settings:
     db_path: str = "brain.db"
     dev_license_key: str = ""
     lines_limit_default: int = 15000
+    summary_limit_default: int = 1500
     license_burst_per_min: int = 60
+    owner_burst_per_min: int = 30
+    allow_owner_key: bool = True
     player_per_min: int = 5
     max_message_chars: int = 300
     max_reply_chars: int = 200
@@ -56,11 +66,14 @@ class Settings:
             model_chat=e.get("MODEL_CHAT", "qwen/qwen3.7-flash"),
             model_summary=e.get("MODEL_SUMMARY", "qwen/qwen3.7-flash"),
             moderation_model=e.get("MODERATION_MODEL", ""),
-            disable_thinking=e.get("LLM_DISABLE_THINKING", "").strip().lower() in ("1", "true", "yes", "on"),
+            disable_thinking=_bool(e, "LLM_DISABLE_THINKING", False),
             db_path=e.get("BRAIN_DB", "brain.db"),
             dev_license_key=e.get("DEV_LICENSE_KEY", ""),
             lines_limit_default=_int(e, "LINES_LIMIT_DEFAULT", 15000),
+            summary_limit_default=_int(e, "SUMMARY_LIMIT_DEFAULT", 1500),
             license_burst_per_min=_int(e, "LICENSE_BURST_PER_MIN", 60),
+            owner_burst_per_min=_int(e, "OWNER_BURST_PER_MIN", 30),
+            allow_owner_key=_bool(e, "ALLOW_OWNER_KEY", True),
             player_per_min=_int(e, "PLAYER_PER_MIN", 5),
             max_message_chars=_int(e, "MAX_MESSAGE_CHARS", 300),
             max_reply_chars=_int(e, "MAX_REPLY_CHARS", 200),

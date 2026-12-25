@@ -11,6 +11,7 @@ from typing import Annotated, Literal
 from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+import httpx
 from pydantic import BaseModel, Field, field_validator
 
 from . import llm
@@ -83,25 +84,41 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     s = settings or Settings.from_env()
     store = Store(s.db_path)
     lic_limiter = SlidingWindow(s.license_burst_per_min, 60.0)
+    owner_limiter = SlidingWindow(s.owner_burst_per_min, 60.0)
     player_limiter = SlidingWindow(s.player_per_min, 60.0)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
+        http_client = httpx.AsyncClient(
+            limits=httpx.Limits(max_connections=100, max_keepalive_connections=20)
+        )
+        _app.state.http_client = http_client
         try:
             yield
         finally:
+            await http_client.aclose()
             store.close()
 
     app = FastAPI(title="npcmemory-backend", version="0.1.1", lifespan=lifespan)
     app.state.settings = s
     app.state.store = store
     app.state.lic_limiter = lic_limiter
+    app.state.owner_limiter = owner_limiter
     app.state.player_limiter = player_limiter
+    app.state.http_client = None
 
     @app.exception_handler(RequestValidationError)
     async def validation_error(_request: Request, _exc: RequestValidationError):
         # Contract says 400 for malformed requests; do not echo request contents back.
         return JSONResponse(status_code=400, content={"detail": "malformed request"})
+
+    @app.middleware("http")
+    async def bind_pooled_client(request: Request, call_next):
+        token = llm.bind_http_client(app.state.http_client)
+        try:
+            return await call_next(request)
+        finally:
+            llm.reset_http_client(token)
 
     @app.middleware("http")
     async def limit_body_size(request: Request, call_next):
@@ -115,6 +132,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 if too_big:
                     return JSONResponse(status_code=413,
                                         content={"detail": "request body too large"})
+            else:
+                chunks: list[bytes] = []
+                total = 0
+                async for chunk in request.stream():
+                    total += len(chunk)
+                    if total > s.max_body_bytes:
+                        return JSONResponse(status_code=413,
+                                            content={"detail": "request body too large"})
+                    chunks.append(chunk)
+                request._body = b"".join(chunks)
         return await call_next(request)
 
     @app.middleware("http")
@@ -125,13 +152,23 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         return response
 
+    def enforce_credential_limits(auth) -> None:
+        if auth.kind == "owner":
+            if not s.allow_owner_key:
+                raise HTTPException(403, "owner key mode is disabled on this backend")
+            if not owner_limiter.allow(auth.rate_key):
+                raise HTTPException(429, "rate limited")
+        else:
+            if not lic_limiter.allow(auth.rate_key):
+                raise HTTPException(429, "rate limited")
+
     def remaining_for(auth) -> int:
         if not auth.metered:
             return -1
         state = store.license_state(auth.license_hash, s.lines_limit_default)
         if state is None:
             return 0
-        return max(0, s.lines_limit_default - state["lines_used"])
+        return max(0, state["lines_limit"] - state["lines_used"])
 
     @app.get("/health")
     async def health():
@@ -142,8 +179,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                    x_license_key: str | None = Header(default=None),
                    x_owner_key: str | None = Header(default=None)):
         auth = resolve_auth(x_license_key, x_owner_key, s, store)
-        if not lic_limiter.allow(auth.rate_key):
-            raise HTTPException(429, "rate limited")
+        enforce_credential_limits(auth)
         # Scope the backend player limiter to the credential (one server/license or owner key),
         # matching the plugin's per-player limiter and isolating tenants.
         if not player_limiter.allow(f"{auth.rate_key}|{req.player_id_hash}"):
@@ -163,7 +199,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             state = store.license_state(auth.license_hash, s.lines_limit_default)
             if state is None:
                 raise HTTPException(401, "invalid license key")
-            if state["lines_used"] >= s.lines_limit_default:
+            if state["lines_used"] >= state["lines_limit"]:
                 raise HTTPException(402, "monthly line cap reached")
 
         deadline = monotonic() + max(0.5, float(s.llm_request_budget_seconds))
@@ -213,11 +249,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                         x_license_key: str | None = Header(default=None),
                         x_owner_key: str | None = Header(default=None)):
         auth = resolve_auth(x_license_key, x_owner_key, s, store)
-        if not lic_limiter.allow(auth.rate_key):
-            raise HTTPException(429, "rate limited")
+        enforce_credential_limits(auth)
         api_key = auth.owner_key or s.llm_api_key
         if not api_key:
             raise HTTPException(500, "backend is missing LLM_API_KEY")
+
+        if auth.metered:
+            if not store.meter_summary(auth.license_hash, s.summary_limit_default):
+                raise HTTPException(402, "monthly summary cap reached")
 
         messages = llm.build_summarize_messages(req)
         try:
@@ -226,6 +265,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 max_tokens=s.max_tokens_summary, temperature=0.2, top_p=0.9,
             )
         except llm.UpstreamError:
+            if auth.metered:
+                store.unmeter_summary(auth.license_hash)
             raise HTTPException(502, "upstream model error")
 
         summary, facts = llm.parse_summary(raw)

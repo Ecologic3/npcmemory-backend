@@ -19,6 +19,8 @@ def main(argv=None) -> int:
     create = sub.add_parser("create-license")
     create.add_argument("--tier", default="pro_hosted", choices=["pro_hosted"],
                         help="only pro_hosted metered licenses are supported in v0.1")
+    create.add_argument("--limit", type=int, default=None,
+                        help="optional per-license monthly line limit (default: LINES_LIMIT_DEFAULT)")
     create.add_argument("--note", default="")
 
     sub.add_parser("list-licenses")
@@ -32,7 +34,7 @@ def main(argv=None) -> int:
 
     if args.cmd == "create-license":
         key = generate_license_key()
-        store.add_license(key, args.tier, args.note)
+        store.add_license(key, args.tier, args.note, lines_limit=args.limit)
         print(key)
     elif args.cmd == "list-licenses":
         for row in store.list_licenses():
