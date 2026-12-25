@@ -95,3 +95,7 @@ runtime files; they are ignored by `.gitignore`.
 Template unit: `npc-brain.service` (production layout `/opt/npc-brain`, `/var/lib/npc-brain`).
 See `DEPLOY.md` in the release docs bundle for the mnemosyne deployment and test server
 instructions, and `RELEASE-PLAN.md` for the production deploy plan.
+
+## License
+
+AGPL-3.0 (see `LICENSE`).
